@@ -61,8 +61,8 @@ class SmsContentObserver : KoinComponent {
         val handler = Handler(thread.looper)
 
         val obs = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) {
-                super.onChange(selfChange)
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                probeLog(uri)
                 processNewMessages()
             }
         }
@@ -186,6 +186,27 @@ class SmsContentObserver : KoinComponent {
         }
     }
 
+    // PROTOTYPE sent-box probe: dump the newest rows of the whole sms table on every change.
+    private fun probeLog(uri: Uri?) {
+        android.util.Log.i(PROBE_TAG, "onChange uri=$uri t=${System.currentTimeMillis()}")
+        if (!canReadSms()) return
+        val cols = arrayOf("_id", "thread_id", "type", "creator", "address", "date", "date_sent", "sub_id", "status", "seen", "read", "body")
+        try {
+            context.contentResolver.query(Uri.parse("content://sms"), null, null, null, "_id DESC LIMIT 6")?.use { c ->
+                while (c.moveToNext()) {
+                    val parts = cols.map { name ->
+                        val i = c.getColumnIndex(name)
+                        val v = if (i < 0) "<nocol>" else c.getString(i)
+                        if (name == "body") "bodyLen=${v?.length} body=${v?.take(24)}" else "$name=$v"
+                    }
+                    android.util.Log.i(PROBE_TAG, "  row " + parts.joinToString(" "))
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e(PROBE_TAG, "query failed", e)
+        }
+    }
+
     private fun canReadSms(): Boolean = ContextCompat.checkSelfPermission(
         context,
         android.Manifest.permission.READ_SMS,
@@ -193,5 +214,6 @@ class SmsContentObserver : KoinComponent {
 
     companion object {
         private const val TAG = "SmsContentObserver"
+        private const val PROBE_TAG = "SENTPROBE"
     }
 }

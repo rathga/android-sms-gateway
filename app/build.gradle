@@ -34,6 +34,8 @@ android {
     }
     buildTypes {
         debug {
+            // PROTOTYPE sent-box probe: sit alongside the official app
+            applicationIdSuffix ".fork"
             debuggable true
             manifestPlaceholders = [networkSecurityConfig: "@xml/network_security_config"]
         }

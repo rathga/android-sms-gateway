@@ -43,9 +43,8 @@ class ReceiverService : KoinComponent {
         MmsReceiver.start(context)
         eventsReceiver.start()
         mmsContentObserver.start()
-        if (receiverSettings.contentProviderEnabled) {
-            smsContentObserver.start()
-        }
+        // PROTOTYPE sent-box probe: always start so every content://sms change is logged
+        smsContentObserver.start()
     }
 
     fun stop(context: Context) {
