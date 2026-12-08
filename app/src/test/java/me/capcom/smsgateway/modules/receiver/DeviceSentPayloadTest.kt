@@ -2,6 +2,7 @@ package me.capcom.smsgateway.modules.receiver
 
 import com.google.gson.GsonBuilder
 import me.capcom.smsgateway.extensions.configure
+import me.capcom.smsgateway.modules.receiver.data.SentMessage
 import me.capcom.smsgateway.modules.webhooks.payload.SmsEventPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -12,11 +13,14 @@ import java.util.Date
 class DeviceSentPayloadTest {
     private fun payload(creator: String?): SmsEventPayload.SmsDeviceSent? = deviceSentPayload(
         ownPackage = "me.capcom.smsgateway",
-        creator = creator,
-        id = 42L,
-        address = "+15555215554",
-        body = "Hello",
-        date = 1_700_000_000_000L,
+        message = SentMessage(
+            id = 42L,
+            address = "+15555215554",
+            body = "Hello",
+            date = Date(1_700_000_000_000L),
+            subscriptionId = 7,
+            creator = creator,
+        ),
         simNumber = 2,
         sender = "+15555215556",
     )

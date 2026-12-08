@@ -14,6 +14,7 @@ import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.receiver.data.InboxMessage
+import me.capcom.smsgateway.modules.receiver.data.SentMessage
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
 import me.capcom.smsgateway.modules.webhooks.payload.MmsBatchDownloadedPayload
@@ -124,17 +125,35 @@ class ReceiverService : KoinComponent {
         }
     }
 
+    fun processDeviceSent(context: Context, message: SentMessage) {
+        val (simNumber, sender) = resolveSim(context, message.subscriptionId)
+
+        val payload = deviceSentPayload(context.packageName, message, simNumber, sender)
+            ?: return
+
+        webHooksService.emit(context, WebHookEvent.SmsDeviceSent, payload)
+    }
+
+    /**
+     * Returns the 1-based SIM number and that SIM's phone number for a
+     * subscription, or nulls when it cannot be resolved.
+     */
+    private fun resolveSim(context: Context, subscriptionId: Int?): Pair<Int?, String?> {
+        val simSlotIndex = subscriptionId?.let {
+            SubscriptionsHelper.getSimSlotIndex(context, it)
+        }
+        val simNumber = simSlotIndex?.let { it + 1 }
+        val phoneNumber = simSlotIndex?.let {
+            SubscriptionsHelper.getPhoneNumber(context, it)
+        }
+        return simNumber to phoneNumber
+    }
+
     private fun saveAndBuildPayload(
         context: Context,
         message: InboxMessage
     ): Pair<WebHookEvent, Any>? {
-        val simSlotIndex = message.subscriptionId?.let {
-            SubscriptionsHelper.getSimSlotIndex(context, it)
-        }
-        val simNumber = simSlotIndex?.let { it + 1 }
-        val recipient = simSlotIndex?.let {
-            SubscriptionsHelper.getPhoneNumber(context, it)
-        }
+        val (simNumber, recipient) = resolveSim(context, message.subscriptionId)
 
         try {
             gatewayService.enqueueInboxMessage(
@@ -450,4 +469,28 @@ class ReceiverService : KoinComponent {
         private const val BATCH_SIZE = 100
         private const val EXPORT_INLINE_BUDGET_BYTES = 16L * 1024 * 1024
     }
+}
+
+/**
+ * Builds the `sms:device-sent` payload for a sent-box row, or returns `null`
+ * for a row the gateway wrote itself, which `sms:sent` already reports.
+ */
+internal fun deviceSentPayload(
+    ownPackage: String,
+    message: SentMessage,
+    simNumber: Int?,
+    sender: String?,
+): SmsEventPayload.SmsDeviceSent? {
+    if (message.creator == ownPackage) {
+        return null
+    }
+
+    return SmsEventPayload.SmsDeviceSent(
+        messageId = message.id.toString(),
+        sender = sender,
+        recipient = message.address,
+        simNumber = simNumber,
+        message = message.body,
+        sentAt = message.date,
+    )
 }

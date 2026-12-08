@@ -9,13 +9,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
-import me.capcom.smsgateway.helpers.SubscriptionsHelper
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.receiver.data.InboxMessage
-import me.capcom.smsgateway.modules.webhooks.WebHooksService
-import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
-import me.capcom.smsgateway.modules.webhooks.payload.SmsEventPayload
+import me.capcom.smsgateway.modules.receiver.data.SentMessage
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.Date
@@ -31,16 +28,15 @@ import java.util.Date
  * high-water mark, and feeds them through `ReceiverService.process`.
  * Mirrors `MmsContentObserver`.
  *
- * Also scans the sent box, with its own high-water mark, and emits
- * `sms:device-sent` for rows written by other messaging apps. This scan
- * runs whether or not the inbox fallback is enabled.
+ * Also scans the sent box, with its own high-water mark, and feeds its
+ * rows through `ReceiverService.processDeviceSent`. This scan runs whether
+ * or not the inbox fallback is enabled.
  */
 class SmsContentObserver : KoinComponent {
     private val context: Context by inject()
     private val storage: StateStorage by inject()
     private val receiverSvc: ReceiverService by inject()
     private val logsService: LogsService by inject()
-    private val webHooksService: WebHooksService by inject()
 
     private var handlerThread: HandlerThread? = null
     private var observer: ContentObserver? = null
@@ -247,30 +243,21 @@ class SmsContentObserver : KoinComponent {
         cursor.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
-                val simSlotIndex = if (projection.size > 5) {
-                    c.getInt(5).takeIf { it >= 0 }
-                        ?.let { SubscriptionsHelper.getSimSlotIndex(context, it) }
-                } else {
-                    null
-                }
-
-                val payload = deviceSentPayload(
-                    ownPackage = context.packageName,
-                    creator = c.getString(4),
+                val message = SentMessage(
                     id = id,
                     address = c.getString(1) ?: "",
                     body = c.getString(3) ?: "",
-                    date = c.getLong(2),
-                    simNumber = simSlotIndex?.let { it + 1 },
-                    sender = simSlotIndex?.let {
-                        SubscriptionsHelper.getPhoneNumber(context, it)
+                    date = Date(c.getLong(2)),
+                    subscriptionId = if (projection.size > 5) {
+                        c.getInt(5).takeIf { it >= 0 }
+                    } else {
+                        null
                     },
+                    creator = c.getString(4),
                 )
 
                 try {
-                    payload?.let {
-                        webHooksService.emit(context, WebHookEvent.SmsDeviceSent, it)
-                    }
+                    receiverSvc.processDeviceSent(context, message)
                 } catch (e: Exception) {
                     logsService.insert(
                         LogEntry.Priority.ERROR,
@@ -292,32 +279,4 @@ class SmsContentObserver : KoinComponent {
     companion object {
         private const val TAG = "SmsContentObserver"
     }
-}
-
-/**
- * Builds the `sms:device-sent` payload for a sent-box row, or returns `null`
- * for a row the gateway wrote itself, which `sms:sent` already reports.
- */
-internal fun deviceSentPayload(
-    ownPackage: String,
-    creator: String?,
-    id: Long,
-    address: String,
-    body: String,
-    date: Long,
-    simNumber: Int?,
-    sender: String?,
-): SmsEventPayload.SmsDeviceSent? {
-    if (creator == ownPackage) {
-        return null
-    }
-
-    return SmsEventPayload.SmsDeviceSent(
-        messageId = id.toString(),
-        sender = sender,
-        recipient = address,
-        simNumber = simNumber,
-        message = body,
-        sentAt = Date(date),
-    )
 }
