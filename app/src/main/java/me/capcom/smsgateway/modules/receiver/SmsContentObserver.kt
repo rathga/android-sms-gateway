@@ -205,11 +205,16 @@ class SmsContentObserver : KoinComponent {
     }
 
     /**
-     * A row announced before it is readable (seen on Samsung Messages) is
-     * skipped if a higher sent row is processed first.
+     * Reads the inbox and sent rows above the mark. An app that is not the
+     * default SMS app can read only those two types, so a row still in the
+     * outbox is invisible until it is sent, possibly after the mark has
+     * passed its `_id`. Each `_id` the mark passes without reading is kept
+     * as a gap and read again on every scan, so that row is still handed on
+     * once it reaches the sent box.
      */
     private fun processSent() {
         val mark = storage.smsSentLastProcessedID ?: return
+        val gaps = storage.smsSentGapIDs
 
         val projection = mutableListOf(
             Telephony.Sms._ID,
@@ -217,17 +222,24 @@ class SmsContentObserver : KoinComponent {
             Telephony.Sms.DATE,
             Telephony.Sms.BODY,
             Telephony.Sms.CREATOR,
+            Telephony.Sms.TYPE,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
             projection += Telephony.Sms.SUBSCRIPTION_ID
         }
 
+        var ids = "${Telephony.Sms._ID} > $mark"
+        if (gaps.isNotEmpty()) {
+            ids += " OR ${Telephony.Sms._ID} IN (${gaps.joinToString(",")})"
+        }
+        val types = "${Telephony.Sms.MESSAGE_TYPE_INBOX},${Telephony.Sms.MESSAGE_TYPE_SENT}"
+
         val cursor = try {
             context.contentResolver.query(
-                Telephony.Sms.Sent.CONTENT_URI,
+                Telephony.Sms.CONTENT_URI,
                 projection.toTypedArray(),
-                Telephony.Sms._ID + " > ?",
-                arrayOf(mark.toString()),
+                "${Telephony.Sms.TYPE} IN ($types) AND ($ids)",
+                null,
                 Telephony.Sms._ID + " ASC",
             )
         } catch (e: SecurityException) {
@@ -240,33 +252,42 @@ class SmsContentObserver : KoinComponent {
             return
         } ?: return
 
+        val read = mutableSetOf<Long>()
+        var top = mark
         cursor.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
-                val message = SentMessage(
-                    id = id,
-                    address = c.getString(1) ?: "",
-                    body = c.getString(3) ?: "",
-                    date = Date(c.getLong(2)),
-                    subscriptionId = if (projection.size > 5) {
-                        c.getInt(5).takeIf { it >= 0 }
-                    } else {
-                        null
-                    },
-                    creator = c.getString(4),
-                )
 
-                try {
-                    receiverSvc.processDeviceSent(context, message)
-                } catch (e: Exception) {
-                    logsService.insert(
-                        LogEntry.Priority.ERROR,
-                        MODULE_NAME,
-                        "Failed processing sent SMS (id=$id)",
-                        mapOf("smsId" to id, "error" to (e.message ?: e.toString())),
+                if (c.getInt(5) == Telephony.Sms.MESSAGE_TYPE_SENT) {
+                    val message = SentMessage(
+                        id = id,
+                        address = c.getString(1) ?: "",
+                        body = c.getString(3) ?: "",
+                        date = Date(c.getLong(2)),
+                        subscriptionId = if (projection.size > 6) {
+                            c.getInt(6).takeIf { it >= 0 }
+                        } else {
+                            null
+                        },
+                        creator = c.getString(4),
                     )
+
+                    try {
+                        receiverSvc.processDeviceSent(context, message)
+                    } catch (e: Exception) {
+                        logsService.insert(
+                            LogEntry.Priority.ERROR,
+                            MODULE_NAME,
+                            "Failed processing sent SMS (id=$id)",
+                            mapOf("smsId" to id, "error" to (e.message ?: e.toString())),
+                        )
+                    }
                 }
-                storage.smsSentLastProcessedID = id
+
+                read += id
+                top = maxOf(top, id)
+                storage.smsSentGapIDs = sentGaps(mark, gaps, read, top)
+                storage.smsSentLastProcessedID = top
             }
         }
     }
@@ -279,4 +300,18 @@ class SmsContentObserver : KoinComponent {
     companion object {
         private const val TAG = "SmsContentObserver"
     }
+}
+
+private const val SENT_GAP_WINDOW = 1_000L
+
+/**
+ * The `_id`s at or below [top] still to be read again: the earlier [gaps]
+ * and the ids between [mark] and [top], less those [read] in this scan.
+ * Only the last [SENT_GAP_WINDOW] ids are kept, so a deleted row is
+ * eventually forgotten.
+ */
+internal fun sentGaps(mark: Long, gaps: Set<Long>, read: Set<Long>, top: Long): Set<Long> {
+    val floor = top - SENT_GAP_WINDOW
+    val passed = maxOf(mark, floor) + 1..top
+    return (gaps.filter { it > floor } + passed).toSet() - read
 }
