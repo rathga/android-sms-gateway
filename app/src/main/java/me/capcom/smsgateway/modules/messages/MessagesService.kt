@@ -184,6 +184,9 @@ class MessagesService(
     //#endregion
 
     suspend fun processStateIntent(intent: Intent, resultCode: Int) {
+        // PROTOTYPE sent-box probe: dump every extra on the send/delivery callback
+        android.util.Log.i("SENTPROBE", "callback action=${intent.action} result=$resultCode data=${intent.dataString} t=${System.currentTimeMillis()} extras=" +
+            (intent.extras?.keySet()?.joinToString { k -> "$k=${intent.extras?.get(k)?.let { v -> if (v is ByteArray) "bytes[${v.size}]" else v.toString() }}" } ?: "none"))
         logsService.insert(
             LogEntry.Priority.DEBUG,
             MODULE_NAME,
