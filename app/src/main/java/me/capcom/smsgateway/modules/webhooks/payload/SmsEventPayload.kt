@@ -20,6 +20,15 @@ sealed class SmsEventPayload(
         val sentAt: Date,
     ) : SmsEventPayload(messageId, sender, recipient, simNumber, recipient)
 
+    class SmsDeviceSent(
+        messageId: String,
+        sender: String?,
+        recipient: String,
+        simNumber: Int?,
+        val message: String,
+        val sentAt: Date,
+    ) : SmsEventPayload(messageId, sender, recipient, simNumber, recipient)
+
     class SmsDelivered(
         messageId: String,
         sender: String?,

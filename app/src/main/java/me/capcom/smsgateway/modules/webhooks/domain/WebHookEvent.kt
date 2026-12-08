@@ -12,6 +12,9 @@ enum class WebHookEvent(val value: String) {
     @SerializedName("sms:sent")
     SmsSent("sms:sent"),
 
+    @SerializedName("sms:device-sent")
+    SmsDeviceSent("sms:device-sent"),
+
     @SerializedName("sms:delivered")
     SmsDelivered("sms:delivered"),
 

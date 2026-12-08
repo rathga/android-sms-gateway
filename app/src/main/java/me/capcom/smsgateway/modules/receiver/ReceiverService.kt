@@ -43,9 +43,7 @@ class ReceiverService : KoinComponent {
         MmsReceiver.start(context)
         eventsReceiver.start()
         mmsContentObserver.start()
-        if (receiverSettings.contentProviderEnabled) {
-            smsContentObserver.start()
-        }
+        smsContentObserver.start(inboxEnabled = receiverSettings.contentProviderEnabled)
     }
 
     fun stop(context: Context) {
