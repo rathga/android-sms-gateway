@@ -17,6 +17,17 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.Date
 
+/**
+ * Fallback SMS ingest for carriers / device configurations where the
+ * `SMS_RECEIVED` broadcast is intercepted upstream (e.g. Verizon on Pixel
+ * routes inbound SMS through a vendor CarrierMessagingService and the
+ * broadcast is never delivered — but the row still lands in
+ * `content://sms/inbox`).
+ *
+ * Watches the inbox content provider, picks up rows with `_id` above a
+ * high-water mark, and feeds them through `ReceiverService.process`.
+ * Mirrors `MmsContentObserver`.
+ */
 class SmsContentObserver : KoinComponent {
     private val context: Context by inject()
     private val storage: StateStorage by inject()
@@ -43,6 +54,8 @@ class SmsContentObserver : KoinComponent {
 
         this.inboxEnabled = inboxEnabled
 
+        // Initialize high-water mark to current max ID so existing rows in
+        // the inbox are not re-processed on first start.
         if (inboxEnabled && storage.smsLastProcessedID == 0L) {
             storage.smsLastProcessedID = queryMaxSmsId(Telephony.Sms.Inbox.CONTENT_URI) ?: 0
         }
