@@ -11,10 +11,13 @@ import org.junit.Test
 import java.util.Date
 
 class DeviceSentPayloadTest {
-    private fun payload(creator: String?): SmsEventPayload.SmsDeviceSent? = deviceSentPayload(
-        ownPackage = "me.capcom.smsgateway",
+    private fun payload(
+        ownPackage: String,
+        creator: String?,
+    ): SmsEventPayload.SmsDeviceSent? = deviceSentPayload(
+        ownPackage = ownPackage,
         message = SentMessage(
-            id = 42L,
+            id = 1L,
             address = "+15555215554",
             body = "Hello",
             date = Date(1_700_000_000_000L),
@@ -27,23 +30,37 @@ class DeviceSentPayloadTest {
 
     @Test
     fun `row written by the gateway itself is skipped`() {
-        assertNull(payload(creator = "me.capcom.smsgateway"))
+        assertNull(payload(ownPackage = "me.capcom.smsgateway", creator = "me.capcom.smsgateway"))
     }
 
     @Test
     fun `row written by another app is emitted`() {
-        assertNotNull(payload(creator = "com.google.android.apps.messaging"))
+        assertNotNull(
+            payload(ownPackage = "me.capcom.smsgateway", creator = "com.google.android.apps.messaging")
+        )
     }
 
     @Test
     fun `row with empty creator is emitted`() {
-        assertNotNull(payload(creator = ""))
-        assertNotNull(payload(creator = null))
+        assertNotNull(payload(ownPackage = "me.capcom.smsgateway", creator = ""))
+        assertNotNull(payload(ownPackage = "me.capcom.smsgateway", creator = null))
     }
 
     @Test
     fun `row maps to payload fields`() {
-        val payload = payload(creator = "com.google.android.apps.messaging")!!
+        val payload = deviceSentPayload(
+            ownPackage = "me.capcom.smsgateway",
+            message = SentMessage(
+                id = 42L,
+                address = "+15555215554",
+                body = "Hello",
+                date = Date(1_700_000_000_000L),
+                subscriptionId = 7,
+                creator = "com.google.android.apps.messaging",
+            ),
+            simNumber = 2,
+            sender = "+15555215556",
+        )!!
 
         assertEquals("42", payload.messageId)
         assertEquals("+15555215556", payload.sender)
@@ -56,7 +73,8 @@ class DeviceSentPayloadTest {
 
     @Test
     fun `payload serializes with the documented field names`() {
-        val payload = payload(creator = "com.google.android.apps.messaging")!!
+        val payload =
+            payload(ownPackage = "me.capcom.smsgateway", creator = "com.google.android.apps.messaging")!!
 
         val json = GsonBuilder().configure().create()
             .toJsonTree(payload).asJsonObject

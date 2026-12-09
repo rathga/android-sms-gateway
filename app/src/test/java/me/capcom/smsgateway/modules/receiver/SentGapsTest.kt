@@ -6,7 +6,6 @@ import org.junit.Test
 class SentGapsTest {
     @Test
     fun `id passed by the mark without being read becomes a gap`() {
-        // Row 11 is still in the outbox, so only 12 is readable.
         val gaps = sentGaps(mark = 10, gaps = emptySet(), read = setOf(12L), top = 12)
 
         assertEquals(setOf(11L), gaps)
@@ -14,7 +13,6 @@ class SentGapsTest {
 
     @Test
     fun `gap read in a later scan is dropped`() {
-        // Row 11 has reached the sent box, and 13 arrived after it.
         val gaps = sentGaps(mark = 12, gaps = setOf(11L), read = setOf(11L, 13L), top = 13)
 
         assertEquals(emptySet<Long>(), gaps)

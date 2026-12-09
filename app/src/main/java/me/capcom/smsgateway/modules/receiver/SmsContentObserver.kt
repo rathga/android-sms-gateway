@@ -27,10 +27,6 @@ import java.util.Date
  * Watches the inbox content provider, picks up rows with `_id` above a
  * high-water mark, and feeds them through `ReceiverService.process`.
  * Mirrors `MmsContentObserver`.
- *
- * Also scans the sent box, with its own high-water mark, and feeds its
- * rows through `ReceiverService.processDeviceSent`. This scan runs whether
- * or not the inbox fallback is enabled.
  */
 class SmsContentObserver : KoinComponent {
     private val context: Context by inject()
@@ -58,13 +54,14 @@ class SmsContentObserver : KoinComponent {
 
         this.inboxEnabled = inboxEnabled
 
-        // Initialize high-water marks to current max IDs so existing rows
-        // are not re-processed on first start.
+        // Initialize high-water mark to current max ID so existing rows in
+        // the inbox are not re-processed on first start.
         if (inboxEnabled && storage.smsLastProcessedID == 0L) {
             storage.smsLastProcessedID = queryMaxSmsId(Telephony.Sms.Inbox.CONTENT_URI) ?: 0
         }
         if (storage.smsSentLastProcessedID == null) {
-            storage.smsSentLastProcessedID = queryMaxSmsId(Telephony.Sms.Sent.CONTENT_URI)
+            storage.smsSentLastProcessedID =
+                queryMaxSmsId(Telephony.Sms.CONTENT_URI, SENT_SCAN_TYPES)
         }
 
         val thread = HandlerThread("SmsContentObserver").apply { start() }
@@ -101,14 +98,14 @@ class SmsContentObserver : KoinComponent {
         handlerThread = null
     }
 
-    private fun queryMaxSmsId(uri: Uri): Long? {
+    private fun queryMaxSmsId(uri: Uri, selection: String? = null): Long? {
         if (!canReadSms()) return null
 
         val cursor = try {
             context.contentResolver.query(
                 uri,
                 arrayOf(Telephony.Sms._ID),
-                null, null,
+                selection, null,
                 Telephony.Sms._ID + " DESC LIMIT 1",
             )
         } catch (e: SecurityException) {
@@ -204,14 +201,6 @@ class SmsContentObserver : KoinComponent {
         }
     }
 
-    /**
-     * Reads the inbox and sent rows above the mark. An app that is not the
-     * default SMS app can read only those two types, so a row still in the
-     * outbox is invisible until it is sent, possibly after the mark has
-     * passed its `_id`. Each `_id` the mark passes without reading is kept
-     * as a gap and read again on every scan, so that row is still handed on
-     * once it reaches the sent box.
-     */
     private fun processSent() {
         val mark = storage.smsSentLastProcessedID ?: return
         val gaps = storage.smsSentGapIDs
@@ -232,13 +221,11 @@ class SmsContentObserver : KoinComponent {
         if (gaps.isNotEmpty()) {
             ids += " OR ${Telephony.Sms._ID} IN (${gaps.joinToString(",")})"
         }
-        val types = "${Telephony.Sms.MESSAGE_TYPE_INBOX},${Telephony.Sms.MESSAGE_TYPE_SENT}"
-
         val cursor = try {
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 projection.toTypedArray(),
-                "${Telephony.Sms.TYPE} IN ($types) AND ($ids)",
+                "$SENT_SCAN_TYPES AND ($ids)",
                 null,
                 Telephony.Sms._ID + " ASC",
             )
@@ -304,12 +291,9 @@ class SmsContentObserver : KoinComponent {
 
 private const val SENT_GAP_WINDOW = 1_000L
 
-/**
- * The `_id`s at or below [top] still to be read again: the earlier [gaps]
- * and the ids between [mark] and [top], less those [read] in this scan.
- * Only the last [SENT_GAP_WINDOW] ids are kept, so a deleted row is
- * eventually forgotten.
- */
+private val SENT_SCAN_TYPES =
+    "${Telephony.Sms.TYPE} IN (${Telephony.Sms.MESSAGE_TYPE_INBOX},${Telephony.Sms.MESSAGE_TYPE_SENT})"
+
 internal fun sentGaps(mark: Long, gaps: Set<Long>, read: Set<Long>, top: Long): Set<Long> {
     val floor = top - SENT_GAP_WINDOW
     val passed = maxOf(mark, floor) + 1..top
