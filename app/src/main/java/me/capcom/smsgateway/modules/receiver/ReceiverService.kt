@@ -14,8 +14,10 @@ import me.capcom.smsgateway.modules.incoming.db.IncomingMessageType
 import me.capcom.smsgateway.modules.logs.LogsService
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.receiver.data.InboxMessage
+import me.capcom.smsgateway.modules.receiver.data.SentMessage
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import me.capcom.smsgateway.modules.webhooks.payload.MessageDeviceSentPayload
 import me.capcom.smsgateway.modules.webhooks.payload.MmsBatchDownloadedPayload
 import me.capcom.smsgateway.modules.webhooks.payload.MmsBatchReceivedPayload
 import me.capcom.smsgateway.modules.webhooks.payload.MmsDownloadedPayload
@@ -43,9 +45,7 @@ class ReceiverService : KoinComponent {
         MmsReceiver.start(context)
         eventsReceiver.start()
         mmsContentObserver.start()
-        if (receiverSettings.contentProviderEnabled) {
-            smsContentObserver.start()
-        }
+        smsContentObserver.start(inboxEnabled = receiverSettings.contentProviderEnabled)
     }
 
     fun stop(context: Context) {
@@ -124,6 +124,21 @@ class ReceiverService : KoinComponent {
                 "ReceiverService::process - message processed",
             )
         }
+    }
+
+    fun processDeviceSent(context: Context, message: SentMessage) {
+        val simSlotIndex = message.subscriptionId?.let {
+            SubscriptionsHelper.getSimSlotIndex(context, it)
+        }
+        val simNumber = simSlotIndex?.let { it + 1 }
+        val sender = simSlotIndex?.let {
+            SubscriptionsHelper.getPhoneNumber(context, it)
+        }
+
+        val payload = deviceSentPayload(context.packageName, message, simNumber, sender)
+            ?: return
+
+        webHooksService.emit(context, WebHookEvent.MessageDeviceSent, payload)
     }
 
     private fun saveAndBuildPayload(
@@ -452,4 +467,24 @@ class ReceiverService : KoinComponent {
         private const val BATCH_SIZE = 100
         private const val EXPORT_INLINE_BUDGET_BYTES = 16L * 1024 * 1024
     }
+}
+
+internal fun deviceSentPayload(
+    ownPackage: String,
+    message: SentMessage,
+    simNumber: Int?,
+    sender: String?,
+): MessageDeviceSentPayload? {
+    if (message.creator == ownPackage) {
+        return null
+    }
+
+    return MessageDeviceSentPayload(
+        messageId = message.id.toString(),
+        sender = sender,
+        recipient = message.address,
+        simNumber = simNumber,
+        message = message.body,
+        sentAt = message.date,
+    )
 }
