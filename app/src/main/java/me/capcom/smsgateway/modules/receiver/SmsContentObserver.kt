@@ -84,14 +84,18 @@ class SmsContentObserver : KoinComponent {
         handlerThread = null
     }
 
-    private fun queryMaxSmsId(uri: Uri, selection: String? = null): Long? {
+    private fun queryMaxSmsId(
+        uri: Uri,
+        selection: String? = null,
+        selectionArgs: Array<String>? = null,
+    ): Long? {
         if (!canReadSms()) return null
 
         val cursor = try {
             context.contentResolver.query(
                 uri,
                 arrayOf(Telephony.Sms._ID),
-                selection, null,
+                selection, selectionArgs,
                 Telephony.Sms._ID + " DESC LIMIT 1",
             )
         } catch (e: SecurityException) {
@@ -189,9 +193,14 @@ class SmsContentObserver : KoinComponent {
 
     private fun processSent() {
         val latest = storage.smsSentLastProcessedDate ?: return
-        var processed = "$SENT_SCAN_TYPES AND ${Telephony.Sms.DATE} <= $latest"
-        storage.smsSentLastProcessedID?.let { processed += " AND ${Telephony.Sms._ID} <= $it" }
-        val mark = queryMaxSmsId(Telephony.Sms.CONTENT_URI, processed) ?: return
+        val mark = queryMaxSmsId(
+            Telephony.Sms.CONTENT_URI,
+            "$SENT_SCAN_TYPES AND ${Telephony.Sms.DATE} <= ? AND ${Telephony.Sms._ID} <= ?",
+            arrayOf(
+                latest.toString(),
+                (storage.smsSentLastProcessedID ?: Long.MAX_VALUE).toString(),
+            ),
+        ) ?: return
         val gaps = storage.smsSentGapIDs
 
         val projection = mutableListOf(
@@ -206,16 +215,17 @@ class SmsContentObserver : KoinComponent {
             projection += Telephony.Sms.SUBSCRIPTION_ID
         }
 
-        var ids = "${Telephony.Sms._ID} > $mark"
-        if (gaps.isNotEmpty()) {
-            ids += " OR ${Telephony.Sms._ID} IN (${gaps.joinToString(",")})"
+        val gapSelection = if (gaps.isEmpty()) {
+            ""
+        } else {
+            " OR ${Telephony.Sms._ID} IN (${gaps.joinToString(",")})"
         }
         val cursor = try {
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 projection.toTypedArray(),
-                "$SENT_SCAN_TYPES AND ($ids)",
-                null,
+                "$SENT_SCAN_TYPES AND (${Telephony.Sms._ID} > ?$gapSelection)",
+                arrayOf(mark.toString()),
                 Telephony.Sms._ID + " ASC",
             )
         } catch (e: SecurityException) {
