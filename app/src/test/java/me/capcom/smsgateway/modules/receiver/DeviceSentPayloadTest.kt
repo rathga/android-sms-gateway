@@ -72,9 +72,20 @@ class DeviceSentPayloadTest {
     }
 
     @Test
-    fun `payload serializes with the documented field names`() {
-        val payload =
-            payload(ownPackage = "me.capcom.smsgateway", creator = "com.google.android.apps.messaging")!!
+    fun `payload with every field set serializes with the documented field names`() {
+        val payload = deviceSentPayload(
+            ownPackage = "me.capcom.smsgateway",
+            message = SentMessage(
+                id = 1L,
+                address = "+15555215554",
+                body = "Hello",
+                date = Date(1_700_000_000_000L),
+                subscriptionId = 7,
+                creator = "com.google.android.apps.messaging",
+            ),
+            simNumber = 2,
+            sender = "+15555215556",
+        )!!
 
         val json = GsonBuilder().configure().create()
             .toJsonTree(payload).asJsonObject

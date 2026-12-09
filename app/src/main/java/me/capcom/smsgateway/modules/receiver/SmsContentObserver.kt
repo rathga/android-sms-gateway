@@ -17,17 +17,6 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.Date
 
-/**
- * Fallback SMS ingest for carriers / device configurations where the
- * `SMS_RECEIVED` broadcast is intercepted upstream (e.g. Verizon on Pixel
- * routes inbound SMS through a vendor CarrierMessagingService and the
- * broadcast is never delivered — but the row still lands in
- * `content://sms/inbox`).
- *
- * Watches the inbox content provider, picks up rows with `_id` above a
- * high-water mark, and feeds them through `ReceiverService.process`.
- * Mirrors `MmsContentObserver`.
- */
 class SmsContentObserver : KoinComponent {
     private val context: Context by inject()
     private val storage: StateStorage by inject()
@@ -54,8 +43,6 @@ class SmsContentObserver : KoinComponent {
 
         this.inboxEnabled = inboxEnabled
 
-        // Initialize high-water mark to current max ID so existing rows in
-        // the inbox are not re-processed on first start.
         if (inboxEnabled && storage.smsLastProcessedID == 0L) {
             storage.smsLastProcessedID = queryMaxSmsId(Telephony.Sms.Inbox.CONTENT_URI) ?: 0
         }
@@ -202,7 +189,9 @@ class SmsContentObserver : KoinComponent {
     }
 
     private fun processSent() {
-        val mark = storage.smsSentLastProcessedID ?: return
+        val stored = storage.smsSentLastProcessedID ?: return
+        val mark = minOf(stored, queryMaxSmsId(Telephony.Sms.CONTENT_URI) ?: stored)
+        storage.smsSentLastProcessedID = mark
         val gaps = storage.smsSentGapIDs
 
         val projection = mutableListOf(
@@ -294,7 +283,7 @@ private const val SENT_GAP_WINDOW = 1_000L
 private val SENT_SCAN_TYPES =
     "${Telephony.Sms.TYPE} IN (${Telephony.Sms.MESSAGE_TYPE_INBOX},${Telephony.Sms.MESSAGE_TYPE_SENT})"
 
-internal fun sentGaps(mark: Long, gaps: Set<Long>, read: Set<Long>, top: Long): Set<Long> {
+internal fun sentGaps(mark: Long, gaps: Iterable<Long>, read: Iterable<Long>, top: Long): Set<Long> {
     val floor = top - SENT_GAP_WINDOW
     val passed = maxOf(mark, floor) + 1..top
     return (gaps.filter { it > floor } + passed).toSet() - read
