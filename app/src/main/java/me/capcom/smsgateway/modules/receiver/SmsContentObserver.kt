@@ -46,9 +46,8 @@ class SmsContentObserver : KoinComponent {
         if (inboxEnabled && storage.smsLastProcessedID == 0L) {
             storage.smsLastProcessedID = queryMaxSmsId(Telephony.Sms.Inbox.CONTENT_URI) ?: 0
         }
-        if (storage.smsSentLastProcessedID == null) {
-            storage.smsSentLastProcessedID =
-                queryMaxSmsId(Telephony.Sms.CONTENT_URI, SENT_SCAN_TYPES)
+        if (storage.smsSentLastProcessedDate == null) {
+            storage.smsSentLastProcessedDate = System.currentTimeMillis()
         }
 
         val thread = HandlerThread("SmsContentObserver").apply { start() }
@@ -189,9 +188,10 @@ class SmsContentObserver : KoinComponent {
     }
 
     private fun processSent() {
-        val stored = storage.smsSentLastProcessedID ?: return
-        val mark = minOf(stored, queryMaxSmsId(Telephony.Sms.CONTENT_URI) ?: stored)
-        storage.smsSentLastProcessedID = mark
+        val latest = storage.smsSentLastProcessedDate ?: return
+        var processed = "$SENT_SCAN_TYPES AND ${Telephony.Sms.DATE} <= $latest"
+        storage.smsSentLastProcessedID?.let { processed += " AND ${Telephony.Sms._ID} <= $it" }
+        val mark = queryMaxSmsId(Telephony.Sms.CONTENT_URI, processed) ?: return
         val gaps = storage.smsSentGapIDs
 
         val projection = mutableListOf(
@@ -230,6 +230,7 @@ class SmsContentObserver : KoinComponent {
 
         val read = mutableSetOf<Long>()
         var top = mark
+        var newest = latest
         cursor.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
@@ -262,8 +263,10 @@ class SmsContentObserver : KoinComponent {
 
                 read += id
                 top = maxOf(top, id)
+                newest = maxOf(newest, c.getLong(2))
                 storage.smsSentGapIDs = sentGaps(mark, gaps, read, top)
                 storage.smsSentLastProcessedID = top
+                storage.smsSentLastProcessedDate = newest
             }
         }
     }
