@@ -3,7 +3,7 @@ package me.capcom.smsgateway.modules.receiver
 import com.google.gson.GsonBuilder
 import me.capcom.smsgateway.extensions.configure
 import me.capcom.smsgateway.modules.receiver.data.SentMessage
-import me.capcom.smsgateway.modules.webhooks.payload.SmsEventPayload
+import me.capcom.smsgateway.modules.webhooks.payload.MessageDeviceSentPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -14,7 +14,7 @@ class DeviceSentPayloadTest {
     private fun payload(
         ownPackage: String,
         creator: String?,
-    ): SmsEventPayload.SmsDeviceSent? = deviceSentPayload(
+    ): MessageDeviceSentPayload? = deviceSentPayload(
         ownPackage = ownPackage,
         message = SentMessage(
             id = 1L,

@@ -17,6 +17,7 @@ import me.capcom.smsgateway.modules.receiver.data.InboxMessage
 import me.capcom.smsgateway.modules.receiver.data.SentMessage
 import me.capcom.smsgateway.modules.webhooks.WebHooksService
 import me.capcom.smsgateway.modules.webhooks.domain.WebHookEvent
+import me.capcom.smsgateway.modules.webhooks.payload.MessageDeviceSentPayload
 import me.capcom.smsgateway.modules.webhooks.payload.MmsBatchDownloadedPayload
 import me.capcom.smsgateway.modules.webhooks.payload.MmsBatchReceivedPayload
 import me.capcom.smsgateway.modules.webhooks.payload.MmsDownloadedPayload
@@ -137,7 +138,7 @@ class ReceiverService : KoinComponent {
         val payload = deviceSentPayload(context.packageName, message, simNumber, sender)
             ?: return
 
-        webHooksService.emit(context, WebHookEvent.SmsDeviceSent, payload)
+        webHooksService.emit(context, WebHookEvent.MessageDeviceSent, payload)
     }
 
     private fun saveAndBuildPayload(
@@ -473,12 +474,12 @@ internal fun deviceSentPayload(
     message: SentMessage,
     simNumber: Int?,
     sender: String?,
-): SmsEventPayload.SmsDeviceSent? {
+): MessageDeviceSentPayload? {
     if (message.creator == ownPackage) {
         return null
     }
 
-    return SmsEventPayload.SmsDeviceSent(
+    return MessageDeviceSentPayload(
         messageId = message.id.toString(),
         sender = sender,
         recipient = message.address,
