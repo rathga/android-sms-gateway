@@ -17,22 +17,6 @@ class MmsContentObserver : BaseContentObserver(MMS_URI, "MMS inbox") {
     }
 
     override fun processNewMessages() {
-        try {
-            processNewMessagesInternal()
-        } catch (e: Throwable) {
-            logsService.insert(
-                LogEntry.Priority.ERROR,
-                MODULE_NAME,
-                "MMS inbox processing failed",
-                mapOf(
-                    "error" to (e.message ?: e.toString()),
-                    "stackTrace" to e.stackTraceToString(),
-                ),
-            )
-        }
-    }
-
-    private fun processNewMessagesInternal() {
         val mark = storage.mmsLastProcessedID
         // msg_type 132 = retrieve-conf (fully downloaded), msg_box 1 = inbox
         val cursor = query(

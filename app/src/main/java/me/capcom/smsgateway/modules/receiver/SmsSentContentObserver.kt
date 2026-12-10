@@ -5,7 +5,7 @@ import android.os.Build
 import android.provider.Telephony
 import me.capcom.smsgateway.modules.logs.db.LogEntry
 import me.capcom.smsgateway.modules.receiver.data.SentMessage
-import me.capcom.smsgateway.modules.receiver.data.SmsSentWatermark
+import me.capcom.smsgateway.modules.receiver.data.SmsSentHighWaterMark
 import org.koin.core.component.inject
 import java.util.Date
 
@@ -15,24 +15,24 @@ import java.util.Date
  *
  * The sent box reuses a deleted row's `_id` and can hold rows dated earlier
  * than ones already seen, so a row is new when either its `_id` or its `date`
- * is above the watermark.
+ * is above the high-water mark.
  */
 class SmsSentContentObserver : BaseContentObserver(Uri.parse("content://sms"), "SMS sent box") {
     private val storage: StateStorage by inject()
     private val receiverSvc: ReceiverService by inject()
 
     override fun initializeHighWaterMark() {
-        if (storage.smsSentWatermark != null) {
+        if (storage.smsSentHighWaterMark != null) {
             return
         }
 
         val id = queryMax(Telephony.Sms.Sent.CONTENT_URI, Telephony.Sms._ID) ?: return
         val date = queryMax(Telephony.Sms.Sent.CONTENT_URI, Telephony.Sms.DATE) ?: return
-        storage.smsSentWatermark = SmsSentWatermark(id, date)
+        storage.smsSentHighWaterMark = SmsSentHighWaterMark(id, date)
     }
 
     override fun processNewMessages() {
-        var watermark = storage.smsSentWatermark ?: return
+        var mark = storage.smsSentHighWaterMark ?: return
 
         val projection = mutableListOf(
             Telephony.Sms._ID,
@@ -49,7 +49,7 @@ class SmsSentContentObserver : BaseContentObserver(Uri.parse("content://sms"), "
             Telephony.Sms.Sent.CONTENT_URI,
             projection.toTypedArray(),
             "${Telephony.Sms._ID} > ? OR ${Telephony.Sms.DATE} > ?",
-            arrayOf(watermark.id.toString(), watermark.date.toString()),
+            arrayOf(mark.id.toString(), mark.date.toString()),
             Telephony.Sms._ID + " ASC",
         ) ?: return
 
@@ -81,8 +81,8 @@ class SmsSentContentObserver : BaseContentObserver(Uri.parse("content://sms"), "
                     )
                 }
 
-                watermark = SmsSentWatermark(maxOf(watermark.id, id), maxOf(watermark.date, date))
-                storage.smsSentWatermark = watermark
+                mark = SmsSentHighWaterMark(maxOf(mark.id, id), maxOf(mark.date, date))
+                storage.smsSentHighWaterMark = mark
             }
         }
     }

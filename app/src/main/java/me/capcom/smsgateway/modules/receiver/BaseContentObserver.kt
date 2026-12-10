@@ -135,7 +135,19 @@ abstract class BaseContentObserver(
             return
         }
 
-        processNewMessages()
+        try {
+            processNewMessages()
+        } catch (e: Throwable) {
+            logsService.insert(
+                LogEntry.Priority.ERROR,
+                MODULE_NAME,
+                "$source processing failed",
+                mapOf(
+                    "error" to (e.message ?: e.toString()),
+                    "stackTrace" to e.stackTraceToString(),
+                ),
+            )
+        }
     }
 
     private fun canReadSms(): Boolean = ContextCompat.checkSelfPermission(

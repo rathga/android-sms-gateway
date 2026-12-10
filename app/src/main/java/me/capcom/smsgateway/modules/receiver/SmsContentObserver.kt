@@ -17,7 +17,6 @@ import java.util.Date
  *
  * Watches the inbox content provider, picks up rows with `_id` above a
  * high-water mark, and feeds them through `ReceiverService.process`.
- * Mirrors `MmsContentObserver`.
  */
 class SmsContentObserver : BaseContentObserver(Uri.parse("content://sms"), "SMS inbox") {
     private val storage: StateStorage by inject()
