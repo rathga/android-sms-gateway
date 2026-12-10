@@ -39,16 +39,21 @@ class ReceiverService : KoinComponent {
     private val eventsReceiver by lazy { EventsReceiver() }
     private val mmsContentObserver by lazy { MmsContentObserver() }
     private val smsContentObserver by lazy { SmsContentObserver() }
+    private val smsSentContentObserver by lazy { SmsSentContentObserver() }
 
     fun start(context: Context) {
         MessagesReceiver.start(context)
         MmsReceiver.start(context)
         eventsReceiver.start()
         mmsContentObserver.start()
-        smsContentObserver.start(inboxEnabled = receiverSettings.contentProviderEnabled)
+        if (receiverSettings.contentProviderEnabled) {
+            smsContentObserver.start()
+        }
+        smsSentContentObserver.start()
     }
 
     fun stop(context: Context) {
+        smsSentContentObserver.stop()
         smsContentObserver.stop()
         mmsContentObserver.stop()
         eventsReceiver.stop()
@@ -127,18 +132,26 @@ class ReceiverService : KoinComponent {
     }
 
     fun processDeviceSent(context: Context, message: SentMessage) {
+        if (message.creator == context.packageName) {
+            return
+        }
+
         val simSlotIndex = message.subscriptionId?.let {
             SubscriptionsHelper.getSimSlotIndex(context, it)
         }
-        val simNumber = simSlotIndex?.let { it + 1 }
-        val sender = simSlotIndex?.let {
-            SubscriptionsHelper.getPhoneNumber(context, it)
-        }
 
-        val payload = deviceSentPayload(context.packageName, message, simNumber, sender)
-            ?: return
-
-        webHooksService.emit(context, WebHookEvent.MessageDeviceSent, payload)
+        webHooksService.emit(
+            context,
+            WebHookEvent.MessageDeviceSent,
+            MessageDeviceSentPayload(
+                messageId = (message.id to message.date).hashCode().toUInt().toString(16),
+                sender = simSlotIndex?.let { SubscriptionsHelper.getPhoneNumber(context, it) },
+                recipient = message.address,
+                simNumber = simSlotIndex?.let { it + 1 },
+                message = message.body,
+                sentAt = message.date,
+            ),
+        )
     }
 
     private fun saveAndBuildPayload(
@@ -467,24 +480,4 @@ class ReceiverService : KoinComponent {
         private const val BATCH_SIZE = 100
         private const val EXPORT_INLINE_BUDGET_BYTES = 16L * 1024 * 1024
     }
-}
-
-internal fun deviceSentPayload(
-    ownPackage: String,
-    message: SentMessage,
-    simNumber: Int?,
-    sender: String?,
-): MessageDeviceSentPayload? {
-    if (message.creator == ownPackage) {
-        return null
-    }
-
-    return MessageDeviceSentPayload(
-        messageId = message.id.toString(),
-        sender = sender,
-        recipient = message.address,
-        simNumber = simNumber,
-        message = message.body,
-        sentAt = message.date,
-    )
 }

@@ -58,7 +58,7 @@
             "type": "object"
           }
         ],
-        "description": "Payload of `message:device-sent` event. The `messageId` is the row ID in the device's SMS store.",
+        "description": "Payload of `message:device-sent` event. The `messageId` is a fingerprint of the message's row in the device's SMS store, built from its row ID and timestamp. A new row that reuses a deleted row's ID gets a different `messageId`.",
         "title": "MessageDeviceSentPayload"
       },
       "MmsBatchDownloadedPayload": {
