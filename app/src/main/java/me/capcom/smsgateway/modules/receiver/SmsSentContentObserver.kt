@@ -32,7 +32,11 @@ class SmsSentContentObserver : BaseContentObserver(Uri.parse("content://sms"), "
     }
 
     override fun processNewMessages() {
-        var mark = storage.smsSentHighWaterMark ?: return
+        // Retry a first-start read that failed, so the observer is not left inert.
+        var mark = storage.smsSentHighWaterMark ?: run {
+            initializeHighWaterMark()
+            return
+        }
 
         val projection = mutableListOf(
             Telephony.Sms._ID,
